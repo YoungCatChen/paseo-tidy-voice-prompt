@@ -12,9 +12,19 @@
 - **任何 OpenAI 兼容的音频模型都能用**，包括通过 key helper 命令鉴权的内部网关。
 - **所有输入框都能用**：运行中的 agent、新建 agent 的草稿、新建 workspace 页面。
 - **停止时由你决定。** 放进输入框再改，或者直接发送，和 Paseo 自带听写一样。
-- **每条 prompt 都可以核对。** agent 的对话里会有一行记录，保留逐字转写。
+- **丢弃了也不丢字。** 丢弃的录音照样转写，并连同逐字转写留在 agent 的对话里，随时可以复制回来。
 
 支持中英混说，比如中文里夹着英文技术术语。插件界面有英文和简体中文两种，默认跟随 Paseo 的语言设置。
+
+![在 agent 输入框里录音：工具栏麦克风变成胶囊，依次是丢弃、音量条和计时、转写到输入框、转写并发送](assets/screenshots/recording.png)
+
+![整理后的文字放进了输入框，可以再改或直接发送](assets/screenshots/inserted.png)
+
+![展开的“已丢弃的语音 prompt”：上面是整理后的文字，下面是逐字转写](assets/screenshots/discarded.png)
+
+<p>
+  <img src="assets/screenshots/phone.png" alt="手机上，录音按钮的菜单提供同样三个选项" width="280">
+</p>
 
 ## 工作方式
 
@@ -34,6 +44,8 @@
 ## 设置
 
 打开 **设置 → 插件 → Tidy Voice Prompt → 设置**。
+
+![插件设置：接口地址、模型、key helper 命令和上下文限制](assets/screenshots/settings.png)
 
 | 设置项 | 默认值 | 说明 |
 | --- | --- | --- |

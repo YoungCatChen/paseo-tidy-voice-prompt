@@ -5,5 +5,12 @@
   "icon": "assets/icon.png",
   "requirements": {
     "paseo": ">=0.16.0"
-  }
+  },
+  "media": [
+    "assets/screenshots/recording.png",
+    "assets/screenshots/inserted.png",
+    "assets/screenshots/discarded.png",
+    "assets/screenshots/phone.png",
+    "assets/screenshots/settings.png"
+  ]
 }

@@ -25,12 +25,22 @@ straight to the agent.
   New workspace screen.
 - **You choose when you stop.** Put the text in the input box to edit it, or
   send it at once, like Paseo's own dictation.
-- **Every prompt is auditable.** For agents, a row in the chat keeps the
-  verbatim transcript.
+- **A discard is not lost.** A discarded recording is still transcribed and
+  kept in the agent's chat, with its verbatim transcript, to copy back.
 
 It works with mixed-language speech, such as Chinese with English technical
 terms. The plugin UI is available in English and Simplified Chinese and
 follows Paseo's language setting.
+
+![Recording in an agent's composer: the toolbar microphone has become a capsule with discard, a level meter and timer, insert, and send](assets/screenshots/recording.png)
+
+![The tidied text in the composer, ready to edit or send](assets/screenshots/inserted.png)
+
+![A discarded voice prompt, expanded, with the tidied text above the verbatim transcript](assets/screenshots/discarded.png)
+
+<p>
+  <img src="assets/screenshots/phone.png" alt="On a phone, the Rec pill's menu offers the same three choices" width="280">
+</p>
 
 ## How it works
 
@@ -95,6 +105,8 @@ follows Paseo's language setting.
 ## Setup
 
 Open **Settings → Plugins → Tidy Voice Prompt → Settings**.
+
+![The plugin's settings: endpoint, model, key helper command, and context limits](assets/screenshots/settings.png)
 
 | Setting | Default | Notes |
 | --- | --- | --- |
