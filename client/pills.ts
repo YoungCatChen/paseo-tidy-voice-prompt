@@ -1,209 +1,227 @@
 import type {
   PluginButton,
+  PluginButtonBehavior,
+  PluginButtonMenuEntry,
   PluginButtonRegistration,
   PluginClientContext,
 } from "@getpaseo/plugin/client";
 import { type Locale, type MessageKey, translate } from "../shared/i18n";
-import { dictateRpc, readinessRpc } from "../shared/rpc";
-import { LevelMeterIcon } from "./level-meter";
-import { levelStore } from "./level-store";
-import { type ActiveRecording, isRecorderError, startRecording } from "./recorder";
+import { PillLevelIcon } from "./level-meter";
+import { formatElapsed, type VoiceController, type VoiceState } from "./voice-controller";
 
-// Clips shorter than this are almost always accidental taps.
-const kMinDurationMillis = 600;
-
-type PillState = "idle" | "starting" | "recording" | "uploading";
-
-/** Last known daemon readiness; unknown until the first check returns. */
-type Readiness = { kind: "unknown" } | { kind: "ready" } | { kind: "blocked"; detail: string };
+/** Which behavior a pill shows; the behavior object changes only with it. */
+type Mode = "idle" | "recording" | "pending";
 
 interface AgentPill {
   registration: PluginButtonRegistration;
-  state: PillState;
-  recording: ActiveRecording | null;
-  /** Whole seconds shown in the label while recording. */
-  seconds: number;
-}
-
-function formatElapsed(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  mode: Mode;
+  /** Locale the behavior's menu titles were built in. */
+  behaviorLocale: Locale;
+  /** Inputs of the last published label, title and icon. */
+  key: string;
 }
 
 /**
- * Maintains one voice prompt pill per agent. Only one agent records at a time.
- * Actions reject with a localized message; Paseo shows it as a toast.
- *
- * Written as a closure rather than a class: Hermes in the Paseo app cannot
- * parse `class`, and the plugin compiler does not lower it.
+ * Maintains one voice prompt pill per running agent, drawn from the shared
+ * voice controller. On a phone the composer item lives in a sheet, so the
+ * pill is the one control and status that is always on screen; on wide
+ * layouts the toolbar control replaces it and the pill hides.
  */
-export function createVoicePromptPills(client: PluginClientContext, locale: () => Locale) {
+export function createVoicePromptPills(
+  client: PluginClientContext,
+  controller: VoiceController,
+  locale: () => Locale,
+) {
   const pills = new Map<string, AgentPill>();
-  let activeAgentId: string | null = null;
-  let readiness: Readiness = { kind: "unknown" };
 
   const t = (key: MessageKey, params?: Record<string, string | number>) =>
     translate(locale(), key, params);
 
-  const describe = (error: unknown): string => {
-    if (isRecorderError(error)) {
-      if (error.recorderFailure === "permission") return t("recorder.permissionDenied");
-      if (error.recorderFailure === "no-file") return t("recorder.noFile");
-      return t("recorder.unavailable", { detail: error.message });
-    }
-    return error instanceof Error ? error.message : String(error);
+  const start = (agentId: string) => controller.start({ agentId, box: null });
+
+  const recordingMenu = (): PluginButtonMenuEntry[] => [
+    {
+      kind: "item",
+      id: "finish-insert",
+      title: t("finish.insert"),
+      icon: "Check",
+      behavior: { kind: "action", onPress: () => controller.finish("insert") },
+    },
+    {
+      kind: "item",
+      id: "finish-send",
+      title: t("finish.send"),
+      icon: "ArrowUp",
+      behavior: { kind: "action", onPress: () => controller.finish("send") },
+    },
+    { kind: "separator", id: "discard-divider" },
+    {
+      kind: "item",
+      id: "discard",
+      title: t("finish.discard"),
+      icon: "X",
+      behavior: { kind: "action", onPress: () => controller.discard() },
+    },
+  ];
+
+  const pendingMenu = (agentId: string): PluginButtonMenuEntry[] => [
+    {
+      kind: "item",
+      id: "insert-pending",
+      title: t("pending.insert"),
+      icon: "TextCursorInput",
+      behavior: { kind: "action", onPress: () => controller.insertPendingInto(agentId) },
+    },
+    {
+      kind: "item",
+      id: "record",
+      title: t("record.start"),
+      icon: "Mic",
+      behavior: { kind: "action", onPress: () => start(agentId) },
+    },
+    { kind: "separator", id: "discard-divider" },
+    {
+      kind: "item",
+      id: "discard-pending",
+      title: t("pending.discard"),
+      icon: "Trash2",
+      behavior: { kind: "action", onPress: () => controller.discardPending() },
+    },
+  ];
+
+  const modeOf = (agentId: string, state: VoiceState): Mode => {
+    if (state.recording?.agentId === agentId) return "recording";
+    if (state.phase === "idle" && state.pending !== null) return "pending";
+    return "idle";
   };
 
-  const button = (agentId: string, state: PillState, seconds = 0): PluginButton => {
-    const label =
-      state === "recording"
-        ? formatElapsed(seconds)
-        : state === "uploading" || state === "starting"
-          ? t("pill.uploading")
-          : t("pill.label");
-    const blocked = state === "idle" && readiness.kind === "blocked";
+  const behaviorFor = (agentId: string, mode: Mode, state: VoiceState): PluginButtonBehavior => {
+    if (mode === "recording") return { kind: "menu", items: recordingMenu() };
+    if (mode === "pending") return { kind: "menu", items: pendingMenu(agentId) };
     return {
-      title: state === "recording" ? t("pill.recording") : blocked ? t("pill.blocked") : t("pill.title"),
-      // The icon shows live level bars on the recording agent's pill.
-      icon: blocked ? "TriangleAlert" : LevelMeterIcon,
-      label,
-      disabled: state === "uploading" || state === "starting",
-      behavior: { kind: "action", onPress: () => toggle(agentId) },
+      kind: "action",
+      onPress: () => {
+        // Starting again acknowledges an error the pill was showing.
+        const notice = controller.getState().notice;
+        if (notice?.kind === "error") controller.takeNotice(notice.id);
+        return start(agentId);
+      },
     };
   };
 
-  const setState = (agentId: string, state: PillState): void => {
-    const pill = pills.get(agentId);
-    if (!pill) return;
-    pill.state = state;
-    pill.seconds = 0;
-    pill.registration.update(button(agentId, state));
+  /** Label, title and icon: safe to update while a menu is open. */
+  const face = (agentId: string, mode: Mode, state: VoiceState) => {
+    const mine = mode === "recording";
+    const job = state.jobs.find((entry) => entry.target.agentId === agentId);
+    const blocked = state.phase === "idle" && state.readiness.kind === "blocked";
+    // An error no surface has shown yet, e.g. while a phone's controls sheet
+    // is closed. The pill keeps it visible until something shows it.
+    const failure =
+      mode === "idle" && state.phase === "idle" && state.notice?.kind === "error"
+        ? state.notice
+        : null;
+    const busyElsewhere = mode === "idle" && state.phase !== "idle";
+    const label = mine
+      ? formatElapsed(state.seconds)
+      : job
+        ? job.intent === "send"
+          ? t("record.toSend")
+          : t("record.toInput")
+        : mode === "pending"
+          ? t("pending.label")
+          : failure
+            ? t("record.failedLabel")
+            : t("record.label");
+    const title = mine
+      ? t("record.recordingElapsed", { elapsed: formatElapsed(state.seconds) })
+      : job
+        ? job.intent === "send"
+          ? t("record.transcribingSend")
+          : t("record.transcribingInto")
+        : blocked
+          ? t("record.blocked")
+          : mode === "pending"
+            ? t("pending.title")
+            : failure
+              ? failure.message
+              : busyElsewhere
+                ? t("record.elsewhere")
+                : t("record.startHint");
+    const icon: PluginButton["icon"] = job
+      ? "LoaderCircle"
+      : (blocked || failure) && !mine
+        ? "TriangleAlert"
+        : mode === "pending"
+          ? "TextCursorInput"
+          : PillLevelIcon;
+    // Starting or stopping, or another composer recording, holds the pill.
+    const disabled = !mine && (job !== undefined || busyElsewhere);
+    // A wide composer shows the toolbar control, which does everything the
+    // pill does; one button reads better than two.
+    const visible = !state.toolbarShown;
+    return {
+      key: [label, title, typeof icon === "string" ? icon : "meter", disabled, visible].join("|"),
+      patch: { label, title, icon, disabled, visible },
+    };
   };
 
-  // Level updates redraw only the icon; the label changes once per second.
-  const onLevel = (agentId: string) => (level: number, elapsedMillis: number) => {
-    levelStore.push(level, elapsedMillis);
-    const pill = pills.get(agentId);
-    const seconds = Math.floor(elapsedMillis / 1000);
-    if (!pill || pill.state !== "recording" || seconds === pill.seconds) return;
-    pill.seconds = seconds;
-    pill.registration.update({ label: formatElapsed(seconds) });
-  };
-
-  const relabel = () => {
+  const render = (force = false) => {
+    const state = controller.getState();
+    const current = locale();
     for (const [agentId, pill] of pills) {
-      pill.registration.update(button(agentId, pill.state, pill.seconds));
+      const mode = modeOf(agentId, state);
+      const { key, patch } = face(agentId, mode, state);
+      // Replacing the behavior closes an open menu, so only do it when the
+      // pill changes mode; timer ticks only touch the label.
+      if (force || mode !== pill.mode || current !== pill.behaviorLocale) {
+        pill.mode = mode;
+        pill.behaviorLocale = current;
+        pill.key = key;
+        pill.registration.update({ ...patch, behavior: behaviorFor(agentId, mode, state) });
+      } else if (key !== pill.key) {
+        pill.key = key;
+        pill.registration.update(patch);
+      }
     }
   };
 
-  const setReadiness = (next: Readiness) => {
-    const changed =
-      next.kind !== readiness.kind ||
-      (next.kind === "blocked" && readiness.kind === "blocked" && next.detail !== readiness.detail);
-    readiness = next;
-    if (changed) relabel();
-  };
-
-  const checkReadiness = async (refresh: boolean): Promise<Readiness> => {
-    try {
-      const result = await client.rpc(readinessRpc, { refresh });
-      setReadiness(result.ready ? { kind: "ready" } : { kind: "blocked", detail: result.detail });
-    } catch (error) {
-      // An unreachable plugin backend blocks recording just the same.
-      setReadiness({ kind: "blocked", detail: describe(error) });
-    }
-    return readiness;
-  };
-
-  const start = async (agentId: string, pill: AgentPill): Promise<void> => {
-    if (activeAgentId) return;
-    activeAgentId = agentId;
-    setState(agentId, "starting");
-    // Recheck when blocked so a fixed setup records at once; otherwise reuse
-    // the daemon's cached verdict and refuse before opening the microphone.
-    const verdict = await checkReadiness(readiness.kind === "blocked");
-    if (verdict.kind === "blocked") {
-      activeAgentId = null;
-      setState(agentId, "idle");
-      throw new Error(t("pill.blockedDetail", { detail: verdict.detail }));
-    }
-    levelStore.begin(agentId);
-    try {
-      pill.recording = await startRecording(onLevel(agentId));
-      setState(agentId, "recording");
-    } catch (error) {
-      levelStore.end();
-      activeAgentId = null;
-      setState(agentId, "idle");
-      throw new Error(describe(error));
-    }
-  };
-
-  const finish = async (agentId: string, pill: AgentPill): Promise<void> => {
-    const recording = pill.recording;
-    pill.recording = null;
-    if (!recording) return;
-    levelStore.end();
-    setState(agentId, "uploading");
-    try {
-      const clip = await recording.stop();
-      if (clip.durationMillis < kMinDurationMillis) throw new Error(t("recorder.tooShort"));
-      // The daemon reports progress in the agent's timeline from here on.
-      await client.rpc(dictateRpc, {
-        agentId,
-        audioBase64: clip.base64,
-        audioFormat: clip.format,
-        durationMillis: clip.durationMillis,
-      });
-    } catch (error) {
-      throw new Error(describe(error));
-    } finally {
-      activeAgentId = null;
-      setState(agentId, "idle");
-      // A failed transcription invalidates the daemon's verdict; pick it up.
-      void checkReadiness(false);
-    }
-  };
-
-  const toggle = async (agentId: string): Promise<void> => {
-    const pill = pills.get(agentId);
-    if (!pill) return;
-    if (pill.state === "idle") await start(agentId, pill);
-    else if (pill.state === "recording") await finish(agentId, pill);
-  };
+  const unsubscribe = controller.subscribe(() => render());
 
   const remove = (agentId: string): void => {
-    const pill = pills.get(agentId);
-    if (!pill) return;
-    pill.recording?.cancel();
-    pill.registration.remove();
+    pills.get(agentId)?.registration.remove();
     pills.delete(agentId);
-    if (activeAgentId === agentId) {
-      activeAgentId = null;
-      levelStore.end();
-    }
   };
 
   return {
     register(agent: { id: string; workspaceId?: string | null }): void {
       if (!agent.workspaceId || pills.has(agent.id)) return;
+      const state = controller.getState();
+      const mode = modeOf(agent.id, state);
+      const { key, patch } = face(agent.id, mode, state);
       const registration = client.addComposerPill({
         id: "dictate",
         workspaceId: agent.workspaceId,
         agentId: agent.id,
-        button: button(agent.id, "idle"),
+        button: { ...patch, behavior: behaviorFor(agent.id, mode, state) },
       });
-      pills.set(agent.id, { registration, state: "idle", recording: null, seconds: 0 });
-      if (readiness.kind === "unknown") void checkReadiness(false);
+      pills.set(agent.id, { registration, mode, behaviorLocale: locale(), key });
+      if (state.readiness.kind === "unknown") controller.checkReadiness(false);
     },
     remove,
     clear(): void {
       for (const agentId of [...pills.keys()]) remove(agentId);
     },
+    /** Agents that currently have a pill: the running agents. */
+    agentIds(): Iterable<string> {
+      return pills.keys();
+    },
     /** Re-renders every pill, e.g. after the UI language changes. */
-    relabel,
-    /** Asks the daemon again, e.g. after settings change. */
-    recheck(): void {
-      void checkReadiness(true);
+    relabel(): void {
+      render(true);
+    },
+    dispose(): void {
+      unsubscribe();
+      for (const agentId of [...pills.keys()]) remove(agentId);
     },
   };
 }

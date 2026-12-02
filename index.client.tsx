@@ -1,20 +1,27 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { settingsRpc } from "@getpaseo/plugin";
 import { type Locale, translate } from "./shared/i18n";
+import { voicePromptSettings } from "./shared/settings";
 import { jobRowSchema, kTimelineKind, kTimelineVersion } from "./shared/timeline";
+import { createDictateItem, createPendingItem } from "./client/composer-item";
 import { currentPaseoLocale, onPaseoLocaleChange, refreshPaseoLocale } from "./client/locale";
 import { createVoicePromptPills } from "./client/pills";
 import { onSettingsSaved } from "./client/readiness-bus";
 import { PreferencesScreen } from "./client/settings-screen";
 import { VoicePromptRow } from "./client/timeline-row";
-import { voicePromptSettings } from "./shared/settings";
-import { settingsRpc } from "@getpaseo/plugin";
+import { createVoiceController } from "./client/voice-controller";
 
 export default function contribute(client: PluginClientContext) {
-  // Pill labels live outside React: resolve the plugin's language override,
-  // else Paseo's language, and relabel when either changes.
+  // Strings built outside React (pill labels, notices) resolve the plugin's
+  // language override, else Paseo's language, and refresh when either changes.
   let override: Locale | null = null;
   const locale = (): Locale => override ?? currentPaseoLocale();
-  const pills = createVoicePromptPills(client, locale);
+  // The pills track the running agents, which the controller needs to match
+  // a composer item to its agent.
+  let agentIds: () => Iterable<string> = () => [];
+  const controller = createVoiceController(client, locale, () => agentIds());
+  const pills = createVoicePromptPills(client, controller, locale);
+  agentIds = () => pills.agentIds();
   const lifetime = new AbortController();
   let stopped = false;
   let removeSettings: (() => void) | null = null;
@@ -36,7 +43,7 @@ export default function contribute(client: PluginClientContext) {
 
   registerSettingsScreen();
   const removeLocaleListener = onPaseoLocaleChange(relabel);
-  const removeSavedListener = onSettingsSaved(() => pills.recheck());
+  const removeSavedListener = onSettingsSaved(() => controller.checkReadiness(true));
   void refreshPaseoLocale();
   // The settings document is shared with the daemon; read the override once.
   // Changes made in the settings screen apply to pills on the next reload.
@@ -55,6 +62,15 @@ export default function contribute(client: PluginClientContext) {
     version: kTimelineVersion,
     schema: jobRowSchema,
     Component: VoicePromptRow,
+  });
+  // The pending item comes first so recovering text sits before the mic.
+  const removePendingItem = client.addComposerItem({
+    id: "insert-pending",
+    Component: createPendingItem(controller),
+  });
+  const removeDictateItem = client.addComposerItem({
+    id: "dictate",
+    Component: createDictateItem(controller),
   });
 
   void client.paseo.agents
@@ -83,7 +99,10 @@ export default function contribute(client: PluginClientContext) {
     lifetime.abort();
     removeLocaleListener();
     removeSavedListener();
-    pills.clear();
+    pills.dispose();
+    controller.dispose();
+    removePendingItem();
+    removeDictateItem();
     removeRenderer();
     removeSettings?.();
   };

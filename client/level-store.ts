@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from "react";
 
 export interface LevelSnapshot {
-  /** Agent whose pill is recording, or null when idle. */
+  /** True while a recording runs; there is at most one per client. */
+  active: boolean;
+  /** The agent the recording is for, when known; its pill shows the meter. */
   agentId: string | null;
   /** Recent input levels in [0, 1], oldest first. */
   levels: readonly number[];
@@ -14,7 +16,13 @@ const kHistory = 4;
 const kSilenceLevel = 0.04;
 const kSilenceWarnMillis = 3000;
 
-const kIdle: LevelSnapshot = { agentId: null, levels: [0, 0, 0, 0], elapsedMillis: 0, silent: false };
+const kIdle: LevelSnapshot = {
+  active: false,
+  agentId: null,
+  levels: [0, 0, 0, 0],
+  elapsedMillis: 0,
+  silent: false,
+};
 
 let snapshot = kIdle;
 let loudSince = 0;
@@ -25,17 +33,18 @@ function emit(next: LevelSnapshot): void {
   for (const listener of listeners) listener();
 }
 
-/** Shared by the recorder (writer) and the pill icon (reader). */
+/** Shared by the recorder (writer) and the level meter icons (readers). */
 export const levelStore = {
-  begin(agentId: string): void {
+  begin(agentId: string | null): void {
     loudSince = 0;
-    emit({ ...kIdle, agentId });
+    emit({ ...kIdle, active: true, agentId });
   },
   push(level: number, elapsedMillis: number): void {
-    if (!snapshot.agentId) return;
+    if (!snapshot.active) return;
     const clamped = Math.max(0, Math.min(1, level));
     if (clamped > kSilenceLevel) loudSince = elapsedMillis;
     emit({
+      active: true,
       agentId: snapshot.agentId,
       levels: [...snapshot.levels.slice(1 - kHistory), clamped],
       elapsedMillis,

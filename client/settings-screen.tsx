@@ -11,7 +11,6 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSelect,
-  SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Text, TextInput } from "react-native";
@@ -277,13 +276,6 @@ function Editor({ settings, theme }: { settings: Ready; theme: PluginSurfaceProp
 
       <SettingsSection title={t("settings.behavior.section")}>
         <SettingsCard>
-          <SettingsSwitch
-            label={t("settings.behavior.review")}
-            hint={t("settings.behavior.reviewHint")}
-            value={values.reviewBeforeSend}
-            onValueChange={(reviewBeforeSend) => saveNow({ reviewBeforeSend })}
-            disabled={disabled}
-          />
           <SettingsInput
             label={t("settings.behavior.prompt")}
             initialValue={fields.promptAddendum}

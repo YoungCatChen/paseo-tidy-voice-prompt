@@ -3,11 +3,13 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 A [Paseo](https://paseo.sh) plugin for speaking prompts instead of typing
-them. Tap **Rec** above an agent's composer, speak, and tap again to stop. The
-daemon sends the recording and a few recent turns to an audio-capable model,
-which transcribes it and tidies it up, removing filler words, false starts, and
-repetition while keeping technical terms. The result goes to the agent as your
-prompt.
+them. Tap the microphone in a composer's toolbar (or **Rec** above an agent's
+composer) and speak. When you are done, choose **Transcribe into input** (✓)
+or **Transcribe and send** (↑), or discard (✕). The daemon sends the recording
+to an audio-capable model, which transcribes it and tidies it up, removing
+filler words, false starts, and repetition while keeping technical terms. The
+tidied text lands in the composer, after anything already typed, or goes
+straight to the agent.
 
 ## Why not Paseo's built-in dictation
 
@@ -19,10 +21,12 @@ prompt.
   terms.
 - **Any OpenAI-compatible audio model,** including internal gateways that
   authenticate with a key helper command.
-- **Your phone can close after you stop recording.** Transcription and sending
-  happen on the daemon.
-- **Every prompt is auditable.** The verbatim transcript stays beside what was
-  sent, and you can review before sending.
+- **Works in every composer:** a running agent, a new agent draft, and the
+  New workspace screen.
+- **You choose when you stop.** Put the text in the input box to edit it, or
+  send it at once, like Paseo's own dictation.
+- **Every prompt is auditable.** For agents, a row in the chat keeps the
+  verbatim transcript.
 
 It works with mixed-language speech, such as Chinese with English technical
 terms. The plugin UI is available in English and Simplified Chinese and
@@ -30,21 +34,63 @@ follows Paseo's language setting.
 
 ## How it works
 
+- **Two controls, one recorder.** Every composer gets a microphone in its
+  toolbar, labelled *Speak a prompt (transcribe and tidy)* to set it apart
+  from Paseo's own dictation. Paseo places it inline when there is room and in
+  the composer's overflow (Agent settings) sheet when there is not, which is
+  always the case on a phone. On a phone, running agents also show a **Rec**
+  pill above the composer, the one control that is always on screen there.
+  Both drive the same recording; the pill shows it only on the agent it is
+  for. On wide layouts the toolbar microphone does everything, so the pill
+  hides.
+- **Finishing.** While recording, the toolbar microphone turns into a capsule
+  in the theme's accent color: ✕ discard, the level meter and timer, ✓
+  transcribe into input, and ↑ transcribe and send. ✓ and ↑ are the same
+  solid disc, with ↑ last; ✕ is a faint disc. In the phone sheet it is a card
+  with full-width accent rows. The pill opens a menu with the same three
+  choices; opening it does not stop the recording. Until the text lands, the
+  control shows a spinner and where the text is going.
+- **Send needs an agent.** Draft and New workspace composers have no agent
+  yet, so they offer only ✓. In an agent composer, the toolbar offers ↑ when
+  the plugin could match the composer to its agent (see Limits); a phone's
+  pill always can.
 - **Recording** happens on the client. On iOS and Android the plugin uses the
   Paseo app's own native audio recorder; on desktop and web it uses the
   browser `MediaRecorder`.
-- **Transcription** happens on the daemon host. The client uploads the clip and
-  is then free to close: the daemon calls the model, sends the message, and
-  reports progress in a timeline row in the agent's chat.
-- **The timeline row** keeps the verbatim transcript next to the message that
-  was sent, so you can check what the model changed.
-- Clips shorter than 0.6 s, and clips with no recognizable speech, are never
-  sent.
+- **Transcribe into input** appends the tidied text to the composer it was
+  recorded for: as is when the composer is empty, otherwise after a space (or
+  directly after a trailing newline). The cursor moves to the end of the
+  input. Text already in the composer goes along as context, so the model can
+  continue it, but it is never rewritten.
+- **Transcribe and send** sends one message: the text already in the
+  composer followed by the spoken continuation, tidied together (the typed
+  part keeps its wording). Once the daemon has sent it, the composer is
+  cleared, unless you kept typing meanwhile. Attachments in the composer are
+  not visible to plugins and are not sent; send those with Paseo's own Send
+  button.
+- **Context.** For a running agent, a few recent turns go along too, so names
+  come out spelled right.
+- **Discard keeps the words.** ✕ still transcribes the recording in the
+  background. In a running agent's chat a collapsed *Discarded voice prompt*
+  line then appears with a one-line preview and a copy button; click it to see
+  the full tidied text, selectable, and the verbatim transcript. A mis-tap
+  costs nothing. Failure rows stay expanded so errors are visible. In a draft
+  or New workspace composer the text goes to **Insert last voice prompt**
+  instead; it is never inserted on its own.
+- **No other rows.** Inserted text is in the composer and sent text is in the
+  chat, so neither adds a row; only failures do, so an error stays visible
+  after a phone's sheet closes. Rows from earlier versions still render.
+- **If the text cannot be inserted**, for example because the composer closed
+  or the New workspace screen is creating the workspace, the plugin keeps it
+  and shows an error. **Insert last voice prompt** appears in the composer
+  toolbar (and in the pill's menu) to put it in any composer.
+- Clips shorter than 0.6 s, and clips with no recognizable speech, are
+  dropped.
 - **Before recording**, the plugin checks that the endpoint, credential, and
   model work by listing models (no tokens spent). A passing check is reused for
   10 minutes; a failing one is retried after 30 seconds, on each tap, and after
-  settings are saved. If they do not, the pill
-  shows a warning icon and refuses to record, explaining why.
+  settings are saved. If they do not, the controls show a warning icon and
+  refuse to record, explaining why.
 
 ## Setup
 
@@ -61,7 +107,6 @@ Open **Settings → Plugins → Tidy Voice Prompt → Settings**.
 | Extra headers | none | One `Name: value` per line, sent with every request. |
 | Recent turns | 3 | Earlier messages sent as context so the model spells names right. |
 | Context size limit | 8000 characters | Oldest context is dropped first. |
-| Review before sending | off | Show the tidied text with Send, Edit, and Discard buttons instead. |
 | Extra prompt instructions | empty | Appended to the built-in prompt. |
 | Plugin language | follow Paseo | English or Simplified Chinese. |
 
@@ -97,17 +142,33 @@ the plugin reads either form.
 paseo plugin add github:YoungCatChen/paseo-tidy-voice-prompt
 ```
 
-Requires Paseo 0.11.0 or later. The plugin has no runtime dependencies to
-install.
+Requires Paseo 0.16.0 or later (composer toolbar items). The plugin has no
+runtime dependencies to install.
 
 ## Limits
 
-- The pill appears only on existing agents. Paseo gives plugins no place in
-  the new-agent or new-workspace composer, nor next to the built-in microphone
-  button.
-- One recording at a time across all agents on a client.
-- A message awaiting review is held in daemon memory; restarting the daemon
-  drops it.
+- One recording at a time across all composers on a client.
+- No keyboard shortcuts: Paseo gives plugins no way to register them.
+- Settings from earlier versions, *Review before sending* and *Send
+  immediately*, are ignored; choose insert or send when you stop.
+- The microphone cannot sit next to Paseo's built-in dictation button; Paseo
+  decides where plugin controls go.
+- A composer item is not told which agent it belongs to. The plugin matches
+  it to the focused agent when it can; when it cannot, the text still goes to
+  that composer, but without conversation context, and the toolbar offers no
+  send.
+- The pill hides whenever a composer item is mounted in a wide layout. Paseo
+  does not tell an item whether it sits in the toolbar or in the overflow
+  sheet, so a crowded wide toolbar that moves the microphone into the sheet
+  hides the pill too; open the sheet to record.
+- The toolbar control always sits after Paseo's own left-hand controls.
+  Paseo gives plugins no placement option, so it cannot move to the right edge
+  next to Send.
+- On a phone the toolbar microphone lives in the controls sheet. If the
+  sheet's composer is gone when the text arrives, it is kept for **Insert last
+  voice prompt**; the pill shows the failure on running agents.
+- The tidied text is held only in client memory until inserted. Results not
+  yet collected are lost if the daemon restarts.
 - Reaching the native recorder relies on Paseo shipping `expo-audio` and
   `expo-file-system` native modules. A Paseo release that removes or renames
   them would break mobile recording without breaking desktop.

@@ -14,6 +14,8 @@ const headerName = z
 
 // Paseo writes this document with JSON.stringify in schema key order, so the
 // top-level layout is stable; any nested record must be ordered here.
+// `z.object` drops keys it does not know, so a document saved by an older
+// version (with `reviewBeforeSend` or `sendImmediately`) still parses.
 export const voicePromptSettings = defineSettings({
   id: "preferences",
   scope: "host",
@@ -38,8 +40,6 @@ export const voicePromptSettings = defineSettings({
       ),
     contextTurns: z.number().int().min(0).max(20).default(3),
     contextMaxChars: z.number().int().min(0).max(100_000).default(8000),
-    /** Shows the tidied text for confirmation instead of sending it at once. */
-    reviewBeforeSend: z.boolean().default(false),
     /** Extra instructions appended to the built-in prompt. */
     promptAddendum: z.string().default(""),
     uiLanguage: z.enum(uiLanguages).default("system"),

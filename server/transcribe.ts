@@ -1,6 +1,6 @@
 import type { VoicePromptSettings } from "../shared/settings";
 import { buildHeaders, invalidateApiKey } from "./auth";
-import { buildChatRequest, parseReply } from "./prompt";
+import { buildChatRequest, type PromptContext, parseReply } from "./prompt";
 
 const kRequestTimeoutMs = 120_000;
 
@@ -74,7 +74,7 @@ function postChat(settings: VoicePromptSettings, body: object): Promise<ChatComp
 export async function transcribe(
   settings: VoicePromptSettings,
   audio: { base64: string; format: string },
-  context: string,
+  context: PromptContext,
 ): Promise<{ raw: string; message: string }> {
   const completion = await postChat(settings, buildChatRequest(settings, audio, context));
   return parseReply(replyText(completion.choices?.[0]?.message?.content));

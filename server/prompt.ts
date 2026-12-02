@@ -44,20 +44,41 @@ export function formatContext(messages: ContextMessage[], maxChars: number): str
   return lines.join("\n\n");
 }
 
+/** Reference text sent along with the audio. */
+export interface PromptContext {
+  /** Recent conversation with the agent, formatted by `formatContext`. */
+  conversation: string;
+  /** Text already in the composer. */
+  draft: string;
+  /**
+   * "insert": the message is appended after `draft`, which is context only.
+   * "send": the message replaces `draft` and must include it.
+   */
+  intent: "insert" | "send";
+}
+
+const kInsertDraftRule = `The speaker has already typed the text below, and your message will be appended directly after it. Treat it as context only: do not repeat, rewrite, or answer it. Output in <message> only the newly spoken continuation, written so it reads naturally after the typed text.`;
+
+const kSendDraftRule = `The speaker has already typed the text below, and the recording continues it. Your <message> replaces the typed text and is sent as one message, so it must contain the typed text followed by the spoken continuation. Keep the typed text's wording, code, and formatting as written; fix only an obvious seam where the two meet. Tidy only the spoken part.`;
+
 export function buildChatRequest(
   settings: VoicePromptSettings,
   audio: { base64: string; format: string },
-  context: string,
+  context: PromptContext,
 ): object {
   const system = settings.promptAddendum.trim()
     ? `${kSystemPrompt}\n\nAdditional instructions from the speaker:\n${settings.promptAddendum.trim()}`
     : kSystemPrompt;
   const content: object[] = [];
-  if (context) {
+  if (context.conversation) {
     content.push({
       type: "text",
-      text: `Recent conversation with the agent, for reference only:\n\n${context}`,
+      text: `Recent conversation with the agent, for reference only:\n\n${context.conversation}`,
     });
+  }
+  if (context.draft.trim()) {
+    const rule = context.intent === "send" ? kSendDraftRule : kInsertDraftRule;
+    content.push({ type: "text", text: `${rule}\n\n<typed>\n${context.draft}\n</typed>` });
   }
   content.push({ type: "input_audio", input_audio: { data: audio.base64, format: audio.format } });
   return {

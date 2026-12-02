@@ -1,123 +1,207 @@
-import { type PluginTimelineItemProps, useRpc } from "@getpaseo/plugin/client";
-import { useCallback, useMemo, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import type { MessageKey } from "../shared/i18n";
-import { discardDraftRpc, sendDraftRpc } from "../shared/rpc";
 import type { JobRow } from "../shared/timeline";
 import { useTranslate } from "./locale";
 
+// Since 0.2 the daemon appends rows only for discarded recordings and
+// failures; the other states come from rows earlier versions saved.
 const kTitleKeys: Record<JobRow["state"], MessageKey> = {
   transcribing: "row.transcribing",
-  review: "row.review",
+  composed: "row.composed",
+  review: "row.reviewExpired",
   sent: "row.sent",
   discarded: "row.discarded",
   empty: "row.empty",
   failed: "row.failed",
 };
 
-export function VoicePromptRow({ agentId, item, theme }: PluginTimelineItemProps<JobRow>) {
+const kCopiedMillis = 1500;
+
+type Theme = PluginTimelineItemProps<JobRow>["theme"];
+
+/** An icon-only copy button, like a code block's: muted until hovered. */
+function CopyButton({
+  text,
+  theme,
+  compact,
+}: {
+  text: string;
+  theme: Theme;
+  compact: boolean;
+}) {
+  const t = useTranslate();
+  const toast = useToast();
+  const [hovered, setHovered] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const copy = useCallback(async () => {
+    try {
+      await copyText(text);
+    } catch {
+      toast.error(t("row.copyFailed"));
+      return;
+    }
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), kCopiedMillis);
+  }, [t, text, toast]);
+  const size = compact ? 40 : 28;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={copied ? t("row.copied") : t("row.copy")}
+      onPress={() => void copy()}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={({ pressed }) => ({
+        width: size,
+        height: size,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: hovered || pressed ? theme.colors.surface2 : "transparent",
+      })}
+    >
+      {({ pressed }) => (
+        <Icon
+          name={copied ? "Check" : "Copy"}
+          size={14}
+          color={
+            copied
+              ? theme.colors.statusSuccess
+              : hovered || pressed
+                ? theme.colors.foreground
+                : theme.colors.foregroundMuted
+          }
+        />
+      )}
+    </Pressable>
+  );
+}
+
+export function VoicePromptRow({ item, theme, layout }: PluginTimelineItemProps<JobRow>) {
   const t = useTranslate();
   const row = item.data;
-  const jobId = row.jobId;
-  const send = useRpc(sendDraftRpc);
-  const discard = useRpc(discardDraftRpc);
-  const [draft, setDraft] = useState(row.text);
-  const [editing, setEditing] = useState(false);
+  // Rows from earlier versions in other states stay open, as they were.
+  const collapsible = row.state === "discarded";
+  const [expanded, setExpanded] = useState(!collapsible);
   const [showRaw, setShowRaw] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   const styles = useMemo(
     () => ({
-      card: {
-        gap: 8,
-        padding: 12,
-        borderRadius: 10,
+      // One card in both states; collapsing only hides the body.
+      row: {
+        gap: 6,
+        paddingVertical: 4,
+        paddingHorizontal: 8,
+        borderRadius: 8,
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface1,
       },
-      title: { color: theme.colors.foregroundMuted, fontSize: 12 },
+      header: {
+        minHeight: layout.compact ? 40 : 28,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 6,
+      },
+      toggle: {
+        flex: 1,
+        minWidth: 0,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 6,
+      },
+      title: { color: theme.colors.foregroundMuted, fontSize: 12, flexShrink: 0 },
+      preview: {
+        flex: 1,
+        minWidth: 0,
+        color: theme.colors.foregroundMuted,
+        fontSize: 12,
+        opacity: 0.8,
+      },
+      body: { gap: 6, paddingLeft: 20, paddingBottom: 6 },
       text: { color: theme.colors.foreground },
-      muted: { color: theme.colors.foregroundMuted, fontSize: 12 },
       error: { color: theme.colors.statusDanger, fontSize: 12 },
-      input: {
-        color: theme.colors.foreground,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        borderRadius: 8,
-        padding: 8,
-        minHeight: 60,
-      },
-      actions: { flexDirection: "row" as const, gap: 8, flexWrap: "wrap" as const },
-      primary: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8, backgroundColor: theme.colors.accent },
-      primaryText: { color: theme.colors.accentForeground },
-      secondary: {
-        paddingVertical: 6,
-        paddingHorizontal: 12,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-      },
-      secondaryText: { color: theme.colors.foreground },
+      rawToggle: { alignSelf: "flex-start" as const, paddingVertical: 2 },
+      muted: { color: theme.colors.foregroundMuted, fontSize: 12 },
     }),
-    [theme],
-  );
-
-  const run = useCallback(async (action: () => Promise<unknown>) => {
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-  const onSend = useCallback(
-    () => run(() => send({ agentId, jobId, text: draft })),
-    [run, send, agentId, jobId, draft],
-  );
-  const onDiscard = useCallback(
-    () => run(() => discard({ agentId, jobId })),
-    [run, discard, agentId, jobId],
+    [theme, layout.compact],
   );
 
   const seconds = Math.max(1, Math.round(row.durationMillis / 1000));
-  const reviewing = row.state === "review";
+  const title = t(kTitleKeys[row.state], { seconds });
+  // A sent prompt is already shown as the user's message.
+  const showText = Boolean(row.text) && row.state !== "sent";
+  const glyph = theme.colors.foregroundMuted;
   return (
-    <View style={styles.card}>
-      <Text style={styles.title}>🎙 {t(kTitleKeys[row.state], { seconds })}</Text>
-      {reviewing && editing ? (
-        <TextInput style={styles.input} multiline value={draft} onChangeText={setDraft} />
-      ) : row.text && row.state !== "sent" ? (
-        <Text style={styles.text}>{row.text}</Text>
-      ) : null}
-      {row.error ? <Text style={styles.error}>{row.error}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {reviewing ? (
-        <View style={styles.actions}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={onSend} style={styles.primary}>
-            <Text style={styles.primaryText}>{t("row.send")}</Text>
-          </Pressable>
-          {!editing ? (
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setEditing(true)} style={styles.secondary}>
-              <Text style={styles.secondaryText}>{t("row.edit")}</Text>
-            </Pressable>
+    <View style={styles.row}>
+      <View style={styles.header}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          accessibilityLabel={title}
+          disabled={!collapsible}
+          onPress={() => setExpanded((value) => !value)}
+          style={styles.toggle}
+        >
+          {collapsible ? (
+            <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={14} color={glyph} />
           ) : null}
-          <Pressable accessibilityRole="button" disabled={busy} onPress={onDiscard} style={styles.secondary}>
-            <Text style={styles.secondaryText}>{t("row.discard")}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      {row.raw ? (
-        <Pressable accessibilityRole="button" onPress={() => setShowRaw((value) => !value)}>
-          <Text style={styles.muted}>
-            {showRaw ? "▾" : "▸"} {t("row.raw")}
+          <Icon name="Mic" size={14} color={glyph} />
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
           </Text>
-          {showRaw ? <Text style={styles.muted}>{row.raw}</Text> : null}
+          {!expanded && showText ? (
+            <Text style={styles.preview} numberOfLines={1} ellipsizeMode="tail">
+              {row.text}
+            </Text>
+          ) : null}
         </Pressable>
+        {showText ? <CopyButton text={row.text} theme={theme} compact={layout.compact} /> : null}
+      </View>
+      {expanded ? (
+        <View style={styles.body}>
+          {/* Outside any Pressable so it can be drag- or long-press-selected. */}
+          {showText ? (
+            <Text selectable style={styles.text}>
+              {row.text}
+            </Text>
+          ) : null}
+          {row.error ? (
+            <Text selectable style={styles.error}>
+              {row.error}
+            </Text>
+          ) : null}
+          {row.raw ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showRaw }}
+                onPress={() => setShowRaw((value) => !value)}
+                style={styles.rawToggle}
+              >
+                <Text style={styles.muted}>
+                  {showRaw ? "▾" : "▸"} {t("row.raw")}
+                </Text>
+              </Pressable>
+              {showRaw ? (
+                <Text selectable style={styles.muted}>
+                  {row.raw}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
