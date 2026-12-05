@@ -1,7 +1,7 @@
 {
   "name": "paseo-tidy-voice-prompt",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && node scripts/check-hermes.mjs"

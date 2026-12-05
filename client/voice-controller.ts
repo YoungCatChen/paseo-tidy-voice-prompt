@@ -50,8 +50,8 @@ export interface ComposerBox {
 /**
  * Where a recording's text goes. A pill names its agent exactly. A composer
  * item carries its own composer in `box`, plus the agent it was matched to,
- * if any: that agent adds conversation context and a timeline row, allows
- * sending, and is the way back to the composer once the item has unmounted.
+ * if any: that agent adds conversation context, allows sending, and is the
+ * way back to the composer once the item has unmounted.
  */
 export interface Target {
   agentId: string | null;
@@ -370,20 +370,12 @@ export function createVoiceController(
       const result = await collect(jobId);
       if (result.status === "ready") await deliver(target, result.text);
       else if (result.status === "sent") clearSent(target, prompt);
-      else if (result.status === "discarded") {
-        // An agent's discarded text is in its timeline row; a draft has no
-        // timeline, so the text waits for "Insert last voice prompt".
-        if (!target.agentId && result.text) set({ pending: result.text });
-      } else if (intent === "discard") {
-        // Quiet: the user threw the recording away. A failure is still in
-        // the agent's timeline row.
-      } else if (result.status === "empty") {
-        notify("info", t("result.empty"));
-      } else if (result.status === "failed") {
+      else if (result.status === "empty") notify("info", t("result.empty"));
+      else if (result.status === "failed") {
         notify("error", t("result.failed", { detail: result.error }));
       }
     } catch (error) {
-      if (intent !== "discard") notify("error", t("result.failed", { detail: describe(error) }));
+      notify("error", t("result.failed", { detail: describe(error) }));
     } finally {
       set({ jobs: state.jobs.filter((entry) => entry !== job) });
       // A failed transcription invalidates the daemon's verdict; pick it up.
@@ -439,10 +431,8 @@ export function createVoiceController(
     recording = null;
     levelStore.end();
     const job: Job = { id: ++jobIds, target, intent };
-    // The job shows from the press, so the control turns busy at once. A
-    // discard is background work the user does not wait for.
-    const jobs = intent === "discard" ? state.jobs : [...state.jobs, job];
-    set({ phase: "stopping", recording: null, jobs });
+    // The job shows from the press, so the control turns busy at once.
+    set({ phase: "stopping", recording: null, jobs: [...state.jobs, job] });
     // Snapshot the prompt now: a send includes it, and clears it only if
     // the user has not typed on by the time the daemon has sent.
     const prompt = resolve(target)?.composer.prompt ?? "";
@@ -459,18 +449,14 @@ export function createVoiceController(
     void process(job, clip, prompt);
   };
 
-  /**
-   * Discards the recording from the composer, but not the speech: it is
-   * still transcribed in the background and kept, in the agent's timeline
-   * or the pending slot, so a mistaken tap can be recovered. A clip too
-   * short to transcribe is dropped silently.
-   */
-  const discard = async (): Promise<void> => {
-    try {
-      await finish("discard");
-    } catch {
-      // Nothing to recover from a clip that could not be kept.
-    }
+  /** Throws the recording away on the device; nothing is uploaded. */
+  const discard = (): void => {
+    const active = recording;
+    if (state.phase !== "recording" || !active) return;
+    recording = null;
+    active.cancel();
+    levelStore.end();
+    set({ phase: "idle", seconds: 0, recording: null });
   };
 
   /** Puts the recovered text at the end of a composer whose prompt is current. */

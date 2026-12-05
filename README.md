@@ -25,8 +25,8 @@ straight to the agent.
   New workspace screen.
 - **You choose when you stop.** Put the text in the input box to edit it, or
   send it at once, like Paseo's own dictation.
-- **A discard is not lost.** A discarded recording is still transcribed and
-  kept in the agent's chat, with its verbatim transcript, to copy back.
+- **Discard means discard.** ✕ throws the recording away on the device;
+  nothing is uploaded.
 
 It works with mixed-language speech, such as Chinese with English technical
 terms. The plugin UI is available in English and Simplified Chinese and
@@ -35,8 +35,6 @@ follows Paseo's language setting.
 ![Recording in an agent's composer: the toolbar microphone has become a capsule with discard, a level meter and timer, insert, and send](assets/screenshots/recording.png)
 
 ![The tidied text in the composer, ready to edit or send](assets/screenshots/inserted.png)
-
-![A discarded voice prompt, expanded, with the tidied text above the verbatim transcript](assets/screenshots/discarded.png)
 
 <p>
   <img src="assets/screenshots/phone.png" alt="On a phone, the Rec pill's menu offers the same three choices" width="280">
@@ -80,16 +78,11 @@ follows Paseo's language setting.
   button.
 - **Context.** For a running agent, a few recent turns go along too, so names
   come out spelled right.
-- **Discard keeps the words.** ✕ still transcribes the recording in the
-  background. In a running agent's chat a collapsed *Discarded voice prompt*
-  line then appears with a one-line preview and a copy button; click it to see
-  the full tidied text, selectable, and the verbatim transcript. A mis-tap
-  costs nothing. Failure rows stay expanded so errors are visible. In a draft
-  or New workspace composer the text goes to **Insert last voice prompt**
-  instead; it is never inserted on its own.
-- **No other rows.** Inserted text is in the composer and sent text is in the
-  chat, so neither adds a row; only failures do, so an error stays visible
-  after a phone's sheet closes. Rows from earlier versions still render.
+- **Discard** (✕) stops the recorder and drops the clip on the device. It
+  is not uploaded or transcribed.
+- **No chat rows.** Inserted text is in the composer and sent text is in the
+  chat; the plugin adds nothing else to the timeline. Errors show as a toast,
+  or on the pill while a phone's sheet is closed.
 - **If the text cannot be inserted**, for example because the composer closed
   or the New workspace screen is creating the workspace, the plugin keeps it
   and shows an error. **Insert last voice prompt** appears in the composer
@@ -185,8 +178,8 @@ runtime dependencies to install.
   `expo-file-system` native modules. A Paseo release that removes or renames
   them would break mobile recording without breaking desktop.
 - The audio and recent conversation are sent to the configured endpoint.
-- The timeline row appears above the turn's "Worked for" footer. Paseo pins
-  that footer to the agent's last reply, and plugins cannot reorder rows.
+- Since 0.3 the plugin registers no timeline renderer, so rows that 0.2 or
+  earlier added to a chat show as "Plugin timeline item unavailable".
 - Following Paseo's language reads Paseo's own stored app settings, which are
   not a public plugin API. If that ever stops working, the plugin falls back to
   the device language.

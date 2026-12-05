@@ -3,7 +3,6 @@ import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext, PluginSettings } from "@getpaseo/plugin/server";
 import type { FinishIntent, resultRpc, transcribeRpc } from "../shared/rpc";
 import { type VoicePromptSettings, voicePromptSettings } from "../shared/settings";
-import { type JobRow, kTimelineKind, kTimelineVersion } from "../shared/timeline";
 import { fetchRecentMessages } from "./context";
 import { formatContext } from "./prompt";
 import { checkReadiness, testConnection, transcribe } from "./transcribe";
@@ -14,9 +13,6 @@ type Settings = PluginSettings<typeof voicePromptSettings.schema>;
 type Result = RpcOutput<typeof resultRpc>;
 
 interface Job {
-  /** The agent whose timeline shows this job, if any. */
-  rowAgentId: string | null;
-  row: JobRow;
   result: Result;
   /** Resolves waiting result requests once the job settles. */
   waiters: Set<() => void>;
@@ -80,35 +76,12 @@ export class VoicePromptJobs {
     return state.values;
   }
 
-  // Inserted and sent text needs no row: it is in the composer or the chat.
-  // Rows keep only what would otherwise be lost: discarded text and errors.
-  private async publish(paseo: PaseoApi, jobId: string, job: Job): Promise<void> {
-    if (!job.rowAgentId) return;
-    if (job.row.state !== "discarded" && job.row.state !== "failed") return;
-    await paseo.agents.ref(job.rowAgentId).timeline.append({
-      type: "plugin",
-      id: jobId,
-      kind: kTimelineKind,
-      version: kTimelineVersion,
-      data: job.row,
-    });
-  }
-
   async submit(input: RpcInput<typeof transcribeRpc>, paseo: PaseoApi) {
     const settings = await this.readSettings();
     const mode = input.intent;
     if (mode === "send" && !input.agentId) throw new Error("Sending needs a running agent");
     const jobId = randomUUID();
     const job: Job = {
-      rowAgentId: input.agentId ?? null,
-      row: {
-        jobId,
-        state: "transcribing",
-        durationMillis: input.durationMillis,
-        raw: "",
-        text: "",
-        error: "",
-      },
       result: { status: "pending", raw: "", text: "", error: "" },
       waiters: new Set(),
     };
@@ -142,7 +115,7 @@ export class VoicePromptJobs {
         {
           conversation: context,
           draft: input.promptContext,
-          intent: mode === "send" ? "send" : "insert",
+          intent: mode,
         },
       );
       console.log(
@@ -150,33 +123,22 @@ export class VoicePromptJobs {
           `contextChars=${context.length} draftChars=${input.promptContext.length} ` +
           `modelMs=${Date.now() - started} chars=${message.length}`,
       );
-      job.row = { ...job.row, raw, text: message };
       if (!message) {
-        job.row.state = "empty";
         job.result = { status: "empty", raw, text: "", error: "" };
       } else if (mode === "send" && input.agentId) {
         await paseo.agents.ref(input.agentId).send(message, { activeTurnBehavior: "steer" });
-        job.row.state = "sent";
         job.result = { status: "sent", raw, text: message, error: "" };
-      } else if (mode === "discard") {
-        job.row.state = "discarded";
-        job.result = { status: "discarded", raw, text: message, error: "" };
       } else {
-        job.row.state = "composed";
         job.result = { status: "ready", raw, text: message, error: "" };
       }
     } catch (error) {
       console.error(`[tidy-voice-prompt] job=${jobId} failed: ${describe(error)}`);
-      job.row = { ...job.row, state: "failed", error: describe(error) };
-      job.result = { status: "failed", raw: job.row.raw, text: "", error: describe(error) };
+      job.result = { status: "failed", raw: "", text: "", error: describe(error) };
       this.readiness = null;
     }
     for (const wake of job.waiters) wake();
     job.waiters.clear();
     setTimeout(() => this.jobs.delete(jobId), kResultTtlMillis).unref?.();
-    await this.publish(paseo, jobId, job).catch((error) =>
-      console.error(`[tidy-voice-prompt] job=${jobId} could not update its row: ${describe(error)}`),
-    );
   }
 
   /** Returns the result once settled, or "pending" after `waitMillis`. */

@@ -8,7 +8,7 @@ Recording runs on the client: the Paseo app's native recorder on iOS and Android
 
 The clip is uploaded to the daemon, which calls the model. The client then appends the tidied text to the composer it was recorded for and moves the cursor to the end. Text already in the composer is sent along as context but never rewritten.
 
-**Transcribe and send** sends the text already in the composer and the spoken continuation as one tidied message, then clears the composer unless you kept typing. It needs a running agent, so draft and New workspace composers only insert; composer attachments are not sent. If text cannot be inserted, for example because its composer closed, it is kept and **Insert last voice prompt** appears in the composer toolbar and the pill's menu. Discard still transcribes in the background: a running agent's chat gets a collapsed *Discarded voice prompt* line with a preview and a copy button that expands to the selectable text, and drafts keep the text for **Insert last voice prompt**. Inserted and sent text add no chat row; only discards and failures do. Clips under 0.6 seconds, and clips with no recognizable speech, are dropped.
+**Transcribe and send** sends the text already in the composer and the spoken continuation as one tidied message, then clears the composer unless you kept typing. It needs a running agent, so draft and New workspace composers only insert; composer attachments are not sent. If text cannot be inserted, for example because its composer closed, it is kept and **Insert last voice prompt** appears in the composer toolbar and the pill's menu. **Discard** drops the recording on the device without uploading or transcribing it. The plugin adds nothing to the chat timeline. Clips under 0.6 seconds, and clips with no recognizable speech, are dropped.
 
 ## Setup
 
@@ -26,10 +26,10 @@ Requires Paseo 0.16.0 or later.
 
 ## Data and access
 
-- Each recording, the text already in its composer, and, for a running agent, up to the configured number of recent user and assistant messages, are sent to the endpoint you configure, along with any extra headers.
+- Each recording you finish with insert or send, the text already in its composer, and, for a running agent, up to the configured number of recent user and assistant messages, are sent to the endpoint you configure, along with any extra headers.
 - Settings, including an API key if you enter one, are stored as plain text in the daemon's plugin settings, readable by every client connected to that daemon. A helper command avoids storing the key; it runs with the daemon user's permissions.
 - On iOS and Android the plugin calls the Paseo app's built-in Expo audio, file system, and localization native modules directly, and reads Paseo's stored app settings to follow its language. These are not public plugin APIs; if a Paseo release changes them, mobile recording or language detection may stop working while desktop recording keeps working.
-- On mobile, the recording file is deleted from the app cache once read for upload; on desktop and web it stays in memory. The daemon holds audio in memory only while the request runs and never writes it to disk. Sent prompts are kept in the agent's chat history like any other message; for a discarded recording, a running agent's chat keeps the tidied text and the verbatim transcript.
+- On mobile, the recording file is deleted from the app cache once read for upload; on desktop and web it stays in memory. The daemon holds audio in memory only while the request runs and never writes it to disk. A discarded recording never leaves the device. Sent prompts are kept in the agent's chat history like any other message.
 
 ## Limits
 
@@ -38,4 +38,4 @@ Requires Paseo 0.16.0 or later.
 - A toolbar item is not told which agent it belongs to. The plugin matches it to the focused agent when it can; otherwise the text still goes to that composer, without conversation context or a send option.
 - The pill hides whenever a wide layout mounts the toolbar item, including when a crowded toolbar has moved it into the overflow sheet; Paseo does not tell plugins which. Plugin controls also cannot be placed beside Send.
 - Tidied text waiting to be inserted lives in client memory only, and results not yet collected are lost if the daemon restarts.
-- A discard or failure row appears above the turn's "Worked for" footer; plugins cannot reorder rows.
+- Rows that version 0.2 or earlier added to a chat show as unavailable, since the plugin no longer renders them.

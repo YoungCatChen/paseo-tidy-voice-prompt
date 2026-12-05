@@ -11,8 +11,8 @@ export const kMaxPromptContextChars = 4000;
 /** Longest typed prompt a "send" folds into the spoken message. */
 export const kMaxPromptChars = 100_000;
 
-/** What finishing a recording does with its text. */
-export const finishIntents = ["insert", "send", "discard"] as const;
+/** What finishing a recording does with its text. Discarding never uploads. */
+export const finishIntents = ["insert", "send"] as const;
 export type FinishIntent = (typeof finishIntents)[number];
 
 /**
@@ -31,15 +31,13 @@ export const transcribeRpc = defineRpc({
     durationMillis: z.number().nonnegative(),
     /**
      * The running agent the recording is for, when known: its recent
-     * conversation helps spelling, and its timeline gets a row.
+     * conversation helps spelling, and "send" needs it.
      */
     agentId: z.string().min(1).optional(),
     /**
      * "insert" returns the spoken part only, to append in the composer.
      * "send" folds `promptContext` and the speech into one message and sends
-     * it to `agentId`, which is then required. "discard" transcribes as
-     * "insert" but only records the text, in a timeline row of `agentId`, so
-     * a mistaken discard can be recovered.
+     * it to `agentId`, which is then required.
      */
     intent: z.enum(finishIntents).default("insert"),
     /**
@@ -51,7 +49,7 @@ export const transcribeRpc = defineRpc({
   output: z.object({ jobId: z.string() }),
 });
 
-export const resultStatuses = ["pending", "ready", "sent", "discarded", "empty", "failed"] as const;
+export const resultStatuses = ["pending", "ready", "sent", "empty", "failed"] as const;
 
 /** Waits briefly for a job; "pending" means ask again. */
 export const resultRpc = defineRpc({
@@ -63,7 +61,7 @@ export const resultRpc = defineRpc({
   output: z.object({
     status: z.enum(resultStatuses),
     raw: z.string().default(""),
-    /** Tidied text: to insert ("ready"), sent ("sent"), or kept ("discarded"). */
+    /** Tidied text: to insert ("ready") or sent ("sent"). */
     text: z.string().default(""),
     error: z.string().default(""),
   }),

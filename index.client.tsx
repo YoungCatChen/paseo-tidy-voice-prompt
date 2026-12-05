@@ -2,13 +2,11 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { settingsRpc } from "@getpaseo/plugin";
 import { type Locale, translate } from "./shared/i18n";
 import { voicePromptSettings } from "./shared/settings";
-import { jobRowSchema, kTimelineKind, kTimelineVersion } from "./shared/timeline";
 import { createDictateItem, createPendingItem } from "./client/composer-item";
 import { currentPaseoLocale, onPaseoLocaleChange, refreshPaseoLocale } from "./client/locale";
 import { createVoicePromptPills } from "./client/pills";
 import { onSettingsSaved } from "./client/readiness-bus";
 import { PreferencesScreen } from "./client/settings-screen";
-import { VoicePromptRow } from "./client/timeline-row";
 import { createVoiceController } from "./client/voice-controller";
 
 export default function contribute(client: PluginClientContext) {
@@ -57,12 +55,6 @@ export default function contribute(client: PluginClientContext) {
     })
     .catch(() => {});
 
-  const removeRenderer = client.addTimelineRenderer({
-    kind: kTimelineKind,
-    version: kTimelineVersion,
-    schema: jobRowSchema,
-    Component: VoicePromptRow,
-  });
   // The pending item comes first so recovering text sits before the mic.
   const removePendingItem = client.addComposerItem({
     id: "insert-pending",
@@ -103,7 +95,6 @@ export default function contribute(client: PluginClientContext) {
     controller.dispose();
     removePendingItem();
     removeDictateItem();
-    removeRenderer();
     removeSettings?.();
   };
 }
